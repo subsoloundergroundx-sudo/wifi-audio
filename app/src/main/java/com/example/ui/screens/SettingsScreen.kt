@@ -24,9 +24,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
@@ -56,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AudioQualityMode
 import com.example.ui.theme.ConnectedGreen
 import com.example.ui.theme.ConnectedGreenContainer
 import com.example.ui.theme.DestructiveRed
@@ -77,6 +81,9 @@ fun SettingsScreen(
     onOpenPair: () -> Unit,
     onReconnect: () -> Unit,
     onUnpair: () -> Unit,
+    onSelectQualityMode: (AudioQualityMode) -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit,
+    onRequestUnrestrictedBattery: () -> Unit,
     onUpdateDefaultPort: (String) -> Boolean,
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
@@ -254,6 +261,129 @@ fun SettingsScreen(
                 }
             }
 
+            // Audio Quality Mode section (Low Latency vs Lossless)
+            SettingsSection(title = stringResource(R.string.quality_section_title)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    QualityModeRow(
+                        title = stringResource(R.string.quality_low_latency),
+                        description = stringResource(R.string.quality_low_latency_desc),
+                        selected = uiState.settings.audioQualityMode == AudioQualityMode.LOW_LATENCY,
+                        testTag = "quality_low_latency_option",
+                        onClick = { onSelectQualityMode(AudioQualityMode.LOW_LATENCY) }
+                    )
+                    HorizontalDivider(
+                        color = OutlineSubtle,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    QualityModeRow(
+                        title = stringResource(R.string.quality_lossless),
+                        description = stringResource(R.string.quality_lossless_desc),
+                        selected = uiState.settings.audioQualityMode == AudioQualityMode.LOSSLESS,
+                        testTag = "quality_lossless_option",
+                        onClick = { onSelectQualityMode(AudioQualityMode.LOSSLESS) }
+                    )
+
+                    uiState.status.reportedQuality?.let { tvQuality ->
+                        HorizontalDivider(
+                            color = OutlineSubtle,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        val reportedText = uiState.status.latencyMs?.let { ms ->
+                            stringResource(R.string.quality_latency_format, tvQuality.label, ms)
+                        } ?: tvQuality.label
+                        Text(
+                            text = stringResource(R.string.quality_tv_reported_format, reportedText),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ConnectedGreen,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    }
+                }
+            }
+
+            // Active Media Detection / Notification access section
+            SettingsSection(title = stringResource(R.string.media_section_title)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenNotificationAccessSettings)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .heightIn(min = 52.dp)
+                        .testTag("notification_access_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.media_access_row_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = stringResource(
+                                if (uiState.hasNotificationAccess) R.string.media_access_row_granted
+                                else R.string.media_access_row_missing
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (uiState.hasNotificationAccess) ConnectedGreen else InkSecondary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = InkSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            // Battery & Background section (unrestricted battery option)
+            SettingsSection(title = stringResource(R.string.battery_section_title)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onRequestUnrestrictedBattery)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .heightIn(min = 52.dp)
+                        .testTag("battery_usage_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.battery_row_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = stringResource(
+                                if (uiState.isBatteryUnrestricted) R.string.battery_status_unrestricted
+                                else R.string.battery_status_restricted
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (uiState.isBatteryUnrestricted) ConnectedGreen else InkSecondary
+                        )
+                    }
+                    if (!uiState.isBatteryUnrestricted) {
+                        Text(
+                            text = stringResource(R.string.battery_action_allow),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ConnectedGreen
+                        )
+                    }
+                }
+            }
+
             // Audio Routing disclosure card
             SettingsSection(title = stringResource(R.string.settings_section_routing)) {
                 Row(
@@ -380,6 +510,14 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                     SettingsKeyValueRow(
+                        label = stringResource(R.string.sleep_timer_protocol_label),
+                        value = stringResource(R.string.sleep_timer_protocol_value)
+                    )
+                    HorizontalDivider(
+                        color = OutlineSubtle,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    SettingsKeyValueRow(
                         label = stringResource(R.string.settings_app_version),
                         value = stringResource(R.string.settings_app_version_value)
                     )
@@ -496,6 +634,48 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun QualityModeRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .heightIn(min = 52.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (selected) ConnectedGreen else InkSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (selected) ConnectedGreen else InkPrimary
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = InkSecondary
+            )
+        }
     }
 }
 

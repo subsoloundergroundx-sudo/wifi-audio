@@ -1,18 +1,25 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -22,6 +29,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -69,13 +78,66 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-check Notification access and battery optimization status when returning from settings.
+        viewModel.refreshActiveMedia()
+        viewModel.refreshBatteryStatus()
+    }
 }
 
 @Composable
 private fun WiFiAudioApp(viewModel: AudioBridgeViewModel) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val postNotificationsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Transfer prompt banner remains visible in-app even if notifications are declined. */ }
+
+    val openNotificationAccessSettings = {
+        viewModel.markNotificationAccessPromptOpened()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPostPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPostPermission) {
+                postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }.onFailure {
+            viewModel.emitMessage("Unable to open Notification access settings.")
+        }
+        Unit
+    }
+
+    val requestUnrestrictedBattery = {
+        viewModel.markBatteryPromptOpened()
+        if (uiState.isBatteryUnrestricted) {
+            viewModel.emitMessage(context.getString(R.string.battery_already_unrestricted))
+        } else {
+            val directIntent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}")
+            )
+            runCatching {
+                context.startActivity(directIntent)
+            }.onFailure {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.onFailure {
+                    viewModel.emitMessage("Unable to open battery optimization settings.")
+                }
+            }
+        }
+        Unit
+    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
@@ -130,6 +192,18 @@ private fun WiFiAudioApp(viewModel: AudioBridgeViewModel) {
                         onVolumeStep = viewModel::stepVolume,
                         onToggleMute = viewModel::toggleMute,
                         onReconnect = viewModel::reconnect,
+                        onSendActiveSession = viewModel::sendActiveSessionToTv,
+                        onToggleActiveSessionPlayback = viewModel::toggleActiveSessionPlayback,
+                        onDismissTransferPrompt = viewModel::dismissTransferPrompt,
+                        onDismissNotificationAccessDialog = viewModel::dismissNotificationAccessDialog,
+                        onOpenNotificationAccessSettings = openNotificationAccessSettings,
+                        onRefreshActiveMedia = viewModel::refreshActiveMedia,
+                        onSetSleepTimerDuration = viewModel::setSleepTimerDuration,
+                        onSetSleepTimerClockTime = viewModel::setSleepTimerClockTime,
+                        onCancelSleepTimer = viewModel::cancelSleepTimer,
+                        onTurnTvOffNow = viewModel::turnTvOffNow,
+                        onRequestUnrestrictedBattery = requestUnrestrictedBattery,
+                        onDismissBatteryDialog = viewModel::dismissBatteryDialog,
                         onMessage = viewModel::emitMessage
                     )
                 }
@@ -160,6 +234,9 @@ private fun WiFiAudioApp(viewModel: AudioBridgeViewModel) {
                         onOpenPair = { navController.navigate(Routes.PAIR) },
                         onReconnect = viewModel::reconnect,
                         onUnpair = viewModel::unpair,
+                        onSelectQualityMode = viewModel::setAudioQualityMode,
+                        onOpenNotificationAccessSettings = openNotificationAccessSettings,
+                        onRequestUnrestrictedBattery = requestUnrestrictedBattery,
                         onUpdateDefaultPort = viewModel::updateDefaultPort,
                         onToggleAutoReconnect = viewModel::setAutoReconnect,
                         onToggleKeepScreenOn = viewModel::setKeepScreenOn,

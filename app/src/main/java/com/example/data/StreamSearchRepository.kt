@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.AudioQualityMode
 import com.example.model.StreamItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,8 +13,8 @@ import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /**
- * Searches real public internet radio streams via the keyless Radio Browser API
- * and validates directly pasted stream URLs.
+ * Searches real public internet radio streams via the keyless Radio Browser API,
+ * preferring FLAC/uncompressed sources in Lossless mode and compressed streams in Low Latency mode.
  */
 class StreamSearchRepository(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -26,7 +27,10 @@ class StreamSearchRepository(
         "https://nl1.api.radio-browser.info/json/stations/search"
     )
 
-    suspend fun searchStations(query: String): Result<List<StreamItem>> = withContext(Dispatchers.IO) {
+    suspend fun searchStations(
+        query: String,
+        qualityMode: AudioQualityMode = AudioQualityMode.LOW_LATENCY
+    ): Result<List<StreamItem>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext Result.success(emptyList())
 
@@ -34,7 +38,7 @@ class StreamSearchRepository(
         for (base in endpoints) {
             val url = base.toHttpUrlOrNull()?.newBuilder()
                 ?.addQueryParameter("name", trimmed)
-                ?.addQueryParameter("limit", "15")
+                ?.addQueryParameter("limit", "20")
                 ?.addQueryParameter("hidebroken", "true")
                 ?.addQueryParameter("order", "votes")
                 ?.addQueryParameter("reverse", "true")
@@ -54,7 +58,7 @@ class StreamSearchRepository(
                     }
                     val body = response.body?.string().orEmpty()
                     val array = JSONArray(body)
-                    val items = buildList {
+                    val scored = buildList {
                         for (i in 0 until array.length()) {
                             val obj = array.optJSONObject(i) ?: continue
                             val streamUrl = obj.optString("url_resolved")
@@ -64,15 +68,16 @@ class StreamSearchRepository(
                             val name = obj.optString("name").trim().ifBlank { "Radio Stream" }
                             val country = obj.optString("country").trim()
                             val bitrate = obj.optInt("bitrate", 0)
-                            val codec = obj.optString("codec").trim()
+                            val codec = obj.optString("codec").trim().uppercase()
                             val subtitle = buildList {
                                 if (country.isNotBlank()) add(country)
-                                if (codec.isNotBlank()) add(codec.uppercase())
+                                if (codec.isNotBlank()) add(codec)
                                 if (bitrate > 0) add("${bitrate} kbps")
                             }.joinToString(" · ").ifBlank { "Internet radio" }
 
+                            val rank = scoreForQuality(codec, bitrate, streamUrl, qualityMode)
                             add(
-                                StreamItem(
+                                rank to StreamItem(
                                     id = obj.optString("stationuuid").ifBlank { streamUrl },
                                     title = name,
                                     subtitle = subtitle,
@@ -82,13 +87,42 @@ class StreamSearchRepository(
                             )
                         }
                     }
-                    return@withContext Result.success(items)
+                    return@withContext Result.success(
+                        scored.sortedByDescending { it.first }.map { it.second }
+                    )
                 }
             } catch (e: Exception) {
                 lastError = e
             }
         }
         Result.failure(lastError ?: IOException("Unable to search streams right now."))
+    }
+
+    private fun scoreForQuality(
+        codec: String,
+        bitrate: Int,
+        url: String,
+        mode: AudioQualityMode
+    ): Int {
+        val isLossless = codec.contains("FLAC") || codec.contains("WAV") ||
+            codec.contains("PCM") || codec.contains("ALAC") ||
+            url.lowercase().let { it.endsWith(".flac") || it.endsWith(".wav") }
+        return when (mode) {
+            AudioQualityMode.LOSSLESS -> {
+                val codecScore = if (isLossless) 10_000 else 0
+                codecScore + bitrate.coerceIn(0, 2000)
+            }
+            AudioQualityMode.LOW_LATENCY -> {
+                val compressedScore = if (!isLossless) 5_000 else 0
+                val lowBitrateBonus = when {
+                    bitrate in 64..160 -> 300
+                    bitrate in 1..63 -> 200
+                    bitrate > 160 -> 50
+                    else -> 100
+                }
+                compressedScore + lowBitrateBonus
+            }
+        }
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.os.Build
+import com.example.model.AudioQualityMode
 import com.example.model.BridgeStatus
 import com.example.model.DiscoveredTv
 import com.example.model.PairedTv
@@ -33,6 +34,7 @@ class AudioBridgeClient(
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private var activeWebSocket: WebSocket? = null
+    @Volatile private var isSocketOpen: Boolean = false
 
     suspend fun pair(tv: DiscoveredTv, pin: String): BridgeResult<PairedTv> = withContext(Dispatchers.IO) {
         val bodyJson = JSONObject().apply {
@@ -88,14 +90,39 @@ class AudioBridgeClient(
         }
     }
 
+    /**
+     * Sends playback over the open WebSocket using the required JSON payload:
+     * {"type":"play","url":"<stream url>","position":<seconds>,"quality":"low_latency|lossless"}
+     */
+    fun sendPlayOverWebSocket(
+        url: String,
+        positionSeconds: Long,
+        quality: AudioQualityMode
+    ): Boolean {
+        val socket = activeWebSocket ?: return false
+        if (!isSocketOpen) return false
+        val payload = JSONObject().apply {
+            put("type", "play")
+            put("url", url)
+            put("position", positionSeconds.coerceAtLeast(0L))
+            put("quality", quality.wireValue)
+        }
+        return runCatching { socket.send(payload.toString()) }.getOrDefault(false)
+    }
+
     suspend fun playStream(
         tv: PairedTv,
         url: String,
         title: String,
-        artist: String
+        artist: String,
+        positionSeconds: Long = 0L,
+        quality: AudioQualityMode = AudioQualityMode.LOW_LATENCY
     ): BridgeResult<BridgeStatus?> = withContext(Dispatchers.IO) {
         val bodyJson = JSONObject().apply {
+            put("type", "play")
             put("url", url)
+            put("position", positionSeconds.coerceAtLeast(0L))
+            put("quality", quality.wireValue)
             put("title", title)
             put("artist", artist)
         }
@@ -141,6 +168,91 @@ class AudioBridgeClient(
         executeCall(request) { body -> BridgeResult.Success(parseStatus(body)) }
     }
 
+    /**
+     * Schedules a TV power-off timer over WebSocket:
+     * {"type":"sleep_timer","action":"set","delay_seconds":<sec>,"shutdown_at_epoch_ms":<ms>}
+     */
+    fun sendSleepTimerOverWebSocket(delaySeconds: Long, shutdownAtEpochMs: Long): Boolean {
+        val socket = activeWebSocket ?: return false
+        if (!isSocketOpen) return false
+        val payload = JSONObject().apply {
+            put("type", "sleep_timer")
+            put("action", "set")
+            put("delay_seconds", delaySeconds.coerceAtLeast(1L))
+            put("shutdown_at_epoch_ms", shutdownAtEpochMs)
+        }
+        return runCatching { socket.send(payload.toString()) }.getOrDefault(false)
+    }
+
+    fun cancelSleepTimerOverWebSocket(): Boolean {
+        val socket = activeWebSocket ?: return false
+        if (!isSocketOpen) return false
+        val payload = JSONObject().apply {
+            put("type", "sleep_timer")
+            put("action", "cancel")
+        }
+        return runCatching { socket.send(payload.toString()) }.getOrDefault(false)
+    }
+
+    /**
+     * Requests immediate TV sleep / power-off over WebSocket:
+     * {"type":"power","action":"sleep"}
+     */
+    fun sendPowerActionOverWebSocket(action: String = "sleep"): Boolean {
+        val socket = activeWebSocket ?: return false
+        if (!isSocketOpen) return false
+        val payload = JSONObject().apply {
+            put("type", "power")
+            put("action", action)
+        }
+        return runCatching { socket.send(payload.toString()) }.getOrDefault(false)
+    }
+
+    suspend fun setSleepTimer(
+        tv: PairedTv,
+        delaySeconds: Long,
+        shutdownAtEpochMs: Long
+    ): BridgeResult<BridgeStatus?> = withContext(Dispatchers.IO) {
+        val bodyJson = JSONObject().apply {
+            put("type", "sleep_timer")
+            put("action", "set")
+            put("delay_seconds", delaySeconds.coerceAtLeast(1L))
+            put("shutdown_at_epoch_ms", shutdownAtEpochMs)
+        }
+        val request = Request.Builder()
+            .url(buildUrl(tv.host, tv.port, "/api/sleep_timer"))
+            .header("Authorization", "Bearer ${tv.token}")
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+            .build()
+        executeCall(request) { body -> BridgeResult.Success(parseStatus(body)) }
+    }
+
+    suspend fun cancelSleepTimer(tv: PairedTv): BridgeResult<BridgeStatus?> = withContext(Dispatchers.IO) {
+        val bodyJson = JSONObject().apply {
+            put("type", "sleep_timer")
+            put("action", "cancel")
+        }
+        val request = Request.Builder()
+            .url(buildUrl(tv.host, tv.port, "/api/sleep_timer"))
+            .header("Authorization", "Bearer ${tv.token}")
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+            .build()
+        executeCall(request) { body -> BridgeResult.Success(parseStatus(body)) }
+    }
+
+    suspend fun sendPowerSleep(tv: PairedTv): BridgeResult<Unit> = withContext(Dispatchers.IO) {
+        val bodyJson = JSONObject().apply {
+            put("type", "power")
+            put("action", "sleep")
+        }
+        val request = Request.Builder()
+            .url(buildUrl(tv.host, tv.port, "/api/power"))
+            .header("Authorization", "Bearer ${tv.token}")
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+            .build()
+        executeCall(request) { BridgeResult.Success(Unit) }
+    }
+
     fun openStatusSocket(
         tv: PairedTv,
         onStatus: (BridgeStatus) -> Unit,
@@ -156,6 +268,7 @@ class AudioBridgeClient(
 
         activeWebSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                isSocketOpen = true
                 onConnected()
             }
 
@@ -164,17 +277,20 @@ class AudioBridgeClient(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                isSocketOpen = false
                 webSocket.close(1000, null)
                 onDisconnected()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                isSocketOpen = false
                 onDisconnected()
             }
         })
     }
 
     fun closeSocket() {
+        isSocketOpen = false
         activeWebSocket?.close(1000, "Client closed")
         activeWebSocket = null
     }
@@ -226,6 +342,24 @@ class AudioBridgeClient(
             val isLive = trackObj.optBoolean("isLive", durationMs == 0L && url.isNotBlank())
             val volume = obj.optInt("volume", 50).coerceIn(0, 100)
             val isMuted = obj.optBoolean("muted", false)
+            val reportedQuality = AudioQualityMode.fromWireOrNull(
+                obj.optString("quality").takeIf { it.isNotBlank() }
+            )
+            val latencyMs = if (obj.has("latency_ms") && !obj.isNull("latency_ms")) {
+                obj.optInt("latency_ms").coerceAtLeast(0)
+            } else {
+                null
+            }
+            val sleepTimerTargetEpochMs = when {
+                obj.has("sleep_timer_at_ms") && !obj.isNull("sleep_timer_at_ms") -> {
+                    obj.optLong("sleep_timer_at_ms").takeIf { it > 0L }
+                }
+                obj.has("sleep_timer_remaining_seconds") && !obj.isNull("sleep_timer_remaining_seconds") -> {
+                    val rem = obj.optLong("sleep_timer_remaining_seconds")
+                    if (rem > 0L) System.currentTimeMillis() + rem * 1000L else null
+                }
+                else -> null
+            }
             BridgeStatus(
                 playbackState = state,
                 track = TrackInfo(
@@ -237,7 +371,10 @@ class AudioBridgeClient(
                     isLive = isLive
                 ),
                 volume = volume,
-                isMuted = isMuted
+                isMuted = isMuted,
+                reportedQuality = reportedQuality,
+                latencyMs = latencyMs,
+                sleepTimerTargetEpochMs = sleepTimerTargetEpochMs
             )
         }.getOrNull()
     }

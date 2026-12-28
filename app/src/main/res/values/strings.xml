@@ -103,4 +103,86 @@
     <string name="settings_app_version_value">1.0</string>
     <string name="settings_not_paired_desc">No receiver currently paired.</string>
     <string name="settings_cleared_recent">Queue and recent history cleared</string>
+
+    <!-- Audio quality mode -->
+    <string name="quality_section_title">Audio Quality Mode</string>
+    <string name="quality_low_latency">Low Latency</string>
+    <string name="quality_low_latency_desc">Prefer small buffers, compressed streams, and minimal TV buffering</string>
+    <string name="quality_lossless">Lossless</string>
+    <string name="quality_lossless_desc">Prefer FLAC or uncompressed sources when available, larger buffers, higher latency</string>
+    <string name="quality_label_low_latency">LOW LATENCY</string>
+    <string name="quality_label_lossless">LOSSLESS</string>
+    <string name="quality_latency_format">%1$s · %2$d ms</string>
+    <string name="quality_tv_reported_format">TV active: %1$s</string>
+
+    <!-- Active media detection & notification access -->
+    <string name="notification_listener_label">Wi-Fi Audio Media Detection</string>
+    <string name="media_section_title">Active Media</string>
+    <string name="media_sessions_button">Active Media</string>
+    <string name="media_sessions_count_format">%1$d playing</string>
+    <string name="media_sessions_total_format">%1$d active</string>
+    <string name="media_sessions_empty">No active media sessions detected on this phone.</string>
+    <string name="media_state_playing">Playing</string>
+    <string name="media_state_paused">Paused</string>
+    <string name="media_no_url_available">No stream URL exposed by app</string>
+    <string name="media_send_to_tv">Send to TV</string>
+    <string name="media_dismiss">Dismiss</string>
+    <string name="media_unsupported_app">This app does not support sending to TV.</string>
+    <string name="media_transfer_prompt_format">%1$s is playing. Send audio to %2$s?</string>
+    <string name="media_access_dialog_title">Enable notification access</string>
+    <string name="media_access_dialog_body">Grant Notification access once so Wi-Fi Audio can detect active media apps (playing or paused) and offer to send them to your TV. Notification contents and phone audio are never read, captured, or forwarded.</string>
+    <string name="media_access_grant">Open settings</string>
+    <string name="media_access_later">Not now</string>
+    <string name="media_access_enabled">Notification access enabled</string>
+    <string name="media_access_disabled">Notification access required to detect active media sessions</string>
+    <string name="media_access_row_title">Notification access</string>
+    <string name="media_access_row_granted">Active media detection is enabled</string>
+    <string name="media_access_row_missing">Required once to detect playing apps</string>
+    <string name="media_channel_name">Media Transfer Prompts</string>
+    <string name="media_channel_desc">Minimal dismissible prompts when a media app starts playing while paired with a TV</string>
+    <string name="media_unknown_track">Unknown track</string>
+
+    <!-- TV sleep timer / power-off protocol -->
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_chip_idle">SLEEP TIMER</string>
+    <string name="sleep_timer_chip_countdown_format">OFF IN %1$s</string>
+    <string name="sleep_timer_chip_armed_format">ON PLAY · %1$s</string>
+    <string name="sleep_timer_mode_duration">Duration</string>
+    <string name="sleep_timer_mode_clock">Clock time</string>
+    <string name="sleep_timer_hours">Hours</string>
+    <string name="sleep_timer_minutes">Minutes</string>
+    <string name="sleep_timer_start_on_play">Start when audio plays</string>
+    <string name="sleep_timer_start_on_play_desc">Automatically start this countdown when TV playback begins</string>
+    <string name="sleep_timer_set">Set timer</string>
+    <string name="sleep_timer_cancel">Cancel timer</string>
+    <string name="sleep_timer_power_off_now">Turn TV off now</string>
+    <string name="sleep_timer_power_off_confirm_title">Turn off TV?</string>
+    <string name="sleep_timer_power_off_confirm_body">Stop audio playback and send the power-off command to %1$s now.</string>
+    <string name="sleep_timer_power_off_confirm">Turn off</string>
+    <string name="sleep_timer_set_toast_format">TV sleep timer set for %1$s</string>
+    <string name="sleep_timer_armed_toast_format">Timer armed: will start for %1$s when audio plays</string>
+    <string name="sleep_timer_cancelled_toast">Sleep timer canceled</string>
+    <string name="sleep_timer_sent_off_toast">Power-off command sent to %1$s</string>
+    <string name="sleep_timer_invalid_duration">Select at least 1 minute</string>
+    <string name="sleep_timer_active_banner_format">TV turns off at %1$s</string>
+    <string name="sleep_timer_settings_title">TV sleep timer</string>
+    <string name="sleep_timer_settings_off">Off</string>
+    <string name="sleep_timer_protocol_label">Power-off protocol</string>
+    <string name="sleep_timer_protocol_value">sleep_timer · power/sleep</string>
+
+    <!-- Battery optimization / unrestricted background -->
+    <string name="battery_section_title">Battery &amp; Background</string>
+    <string name="battery_row_title">Battery usage</string>
+    <string name="battery_status_unrestricted">Unrestricted · App stays active in background</string>
+    <string name="battery_status_restricted">Optimized · Android may close this app and stop timers</string>
+    <string name="battery_action_allow">Allow</string>
+    <string name="battery_dialog_title">Keep app running reliably</string>
+    <string name="battery_dialog_body">Allow unrestricted battery usage so Android does not close Wi-Fi Audio, drop the TV connection, or stop your TV sleep timer in the background.</string>
+    <string name="battery_dialog_confirm">Set unrestricted</string>
+    <string name="battery_dialog_later">Not now</string>
+    <string name="battery_already_unrestricted">Battery usage is already set to unrestricted</string>
+
+    <!-- TV remote MediaSession notification -->
+    <string name="media_session_channel_name">TV Playback Controls</string>
+    <string name="media_session_channel_desc">Lock screen and headset controls for audio playing on your paired TV</string>
 </resources>

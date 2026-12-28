@@ -35,6 +35,13 @@ class BridgePreferences(private val context: Context) {
         val DEFAULT_PORT = intPreferencesKey("default_port")
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val AUDIO_QUALITY_MODE = stringPreferencesKey("audio_quality_mode")
+        val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
+        val BATTERY_PROMPT_SHOWN = booleanPreferencesKey("battery_prompt_shown")
+
+        val SLEEP_TIMER_TARGET_MS = androidx.datastore.preferences.core.longPreferencesKey("sleep_timer_target_ms")
+        val SLEEP_TIMER_ARMED_SECONDS = androidx.datastore.preferences.core.longPreferencesKey("sleep_timer_armed_seconds")
+        val SLEEP_TIMER_START_ON_PLAY = booleanPreferencesKey("sleep_timer_start_on_play")
 
         val LAST_VOLUME = intPreferencesKey("last_volume")
         val LAST_MUTED = booleanPreferencesKey("last_muted")
@@ -63,8 +70,18 @@ class BridgePreferences(private val context: Context) {
         AppSettings(
             defaultPort = prefs[Keys.DEFAULT_PORT] ?: AppSettings.DEFAULT_RECEIVER_PORT,
             autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
-            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
+            audioQualityMode = com.example.model.AudioQualityMode.fromWire(prefs[Keys.AUDIO_QUALITY_MODE]),
+            notificationPromptShown = prefs[Keys.NOTIFICATION_PROMPT_SHOWN] ?: false,
+            batteryPromptShown = prefs[Keys.BATTERY_PROMPT_SHOWN] ?: false
         )
+    }
+
+    val sleepTimerFlow: Flow<Triple<Long?, Long?, Boolean>> = context.bridgeDataStore.data.map { prefs ->
+        val target = prefs[Keys.SLEEP_TIMER_TARGET_MS]?.takeIf { it > 0L }
+        val armed = prefs[Keys.SLEEP_TIMER_ARMED_SECONDS]?.takeIf { it > 0L }
+        val startOnPlay = prefs[Keys.SLEEP_TIMER_START_ON_PLAY] ?: false
+        Triple(target, armed, startOnPlay)
     }
 
     val volumeFlow: Flow<Pair<Int, Boolean>> = context.bridgeDataStore.data.map { prefs ->
@@ -102,15 +119,44 @@ class BridgePreferences(private val context: Context) {
         }
     }
 
+    suspend fun saveSleepTimer(targetEpochMs: Long?, armedSeconds: Long?, startOnPlay: Boolean) {
+        context.bridgeDataStore.edit { prefs ->
+            if (targetEpochMs != null && targetEpochMs > 0L) {
+                prefs[Keys.SLEEP_TIMER_TARGET_MS] = targetEpochMs
+            } else {
+                prefs.remove(Keys.SLEEP_TIMER_TARGET_MS)
+            }
+            if (armedSeconds != null && armedSeconds > 0L) {
+                prefs[Keys.SLEEP_TIMER_ARMED_SECONDS] = armedSeconds
+            } else {
+                prefs.remove(Keys.SLEEP_TIMER_ARMED_SECONDS)
+            }
+            prefs[Keys.SLEEP_TIMER_START_ON_PLAY] = startOnPlay
+        }
+    }
+
+    suspend fun clearSleepTimer() {
+        context.bridgeDataStore.edit { prefs ->
+            prefs.remove(Keys.SLEEP_TIMER_TARGET_MS)
+            prefs.remove(Keys.SLEEP_TIMER_ARMED_SECONDS)
+        }
+    }
+
     suspend fun updateSettings(
         defaultPort: Int? = null,
         autoReconnect: Boolean? = null,
-        keepScreenOn: Boolean? = null
+        keepScreenOn: Boolean? = null,
+        audioQualityMode: com.example.model.AudioQualityMode? = null,
+        notificationPromptShown: Boolean? = null,
+        batteryPromptShown: Boolean? = null
     ) {
         context.bridgeDataStore.edit { prefs ->
             defaultPort?.let { prefs[Keys.DEFAULT_PORT] = it.coerceIn(1, 65535) }
             autoReconnect?.let { prefs[Keys.AUTO_RECONNECT] = it }
             keepScreenOn?.let { prefs[Keys.KEEP_SCREEN_ON] = it }
+            audioQualityMode?.let { prefs[Keys.AUDIO_QUALITY_MODE] = it.wireValue }
+            notificationPromptShown?.let { prefs[Keys.NOTIFICATION_PROMPT_SHOWN] = it }
+            batteryPromptShown?.let { prefs[Keys.BATTERY_PROMPT_SHOWN] = it }
         }
     }
 

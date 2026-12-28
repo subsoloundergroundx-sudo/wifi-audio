@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -37,9 +39,12 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -50,6 +55,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,12 +65,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,11 +95,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.ActiveMediaSession
+import com.example.model.AudioQualityMode
 import com.example.model.ConnectionState
 import com.example.model.PlaybackState
 import com.example.model.StreamItem
+import com.example.model.TransferPromptState
 import com.example.ui.components.MinimalAudioBars
+import com.example.ui.components.SleepTimerSheetContent
 import com.example.ui.components.StatusPill
+import com.example.ui.components.formatShortDuration
+import com.example.ui.components.formatTimerCountdown
 import com.example.ui.theme.ConnectedGreen
 import com.example.ui.theme.ConnectedGreenContainer
 import com.example.ui.theme.DestructiveRed
@@ -104,6 +118,8 @@ import com.example.ui.theme.OutlineStrong
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.SurfaceHigh
+import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.WarningAmberContainer
 import com.example.viewmodel.BridgeUiState
 import java.util.Locale
 
@@ -129,12 +145,26 @@ fun MainScreen(
     onVolumeStep: (Int) -> Unit,
     onToggleMute: () -> Unit,
     onReconnect: () -> Unit,
+    onSendActiveSession: (ActiveMediaSession) -> Unit,
+    onToggleActiveSessionPlayback: (String) -> Unit,
+    onDismissTransferPrompt: () -> Unit,
+    onDismissNotificationAccessDialog: () -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit,
+    onRefreshActiveMedia: () -> Unit,
+    onSetSleepTimerDuration: (hours: Int, minutes: Int, startWhenPlaying: Boolean) -> String?,
+    onSetSleepTimerClockTime: (hour24: Int, minute: Int) -> Unit,
+    onCancelSleepTimer: () -> Unit,
+    onTurnTvOffNow: () -> Unit,
+    onRequestUnrestrictedBattery: () -> Unit,
+    onDismissBatteryDialog: () -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showActiveMediaSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
 
     val isPaired = uiState.pairedTv != null
     val isConnected = uiState.connectionState == ConnectionState.PAIRED
@@ -158,7 +188,7 @@ fun MainScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Top bar: connection status pill + Queue & Settings buttons
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -202,6 +232,17 @@ fun MainScreen(
                                 modifier = Modifier.size(24.dp)
                             )
                         }
+                    }
+                }
+
+                // Transfer Prompt Banner when another media app starts playing while paired
+                AnimatedVisibility(visible = uiState.transferPrompt != null) {
+                    uiState.transferPrompt?.let { prompt ->
+                        TransferPromptBanner(
+                            prompt = prompt,
+                            onSendToTv = { onSendActiveSession(prompt.session) },
+                            onDismiss = onDismissTransferPrompt
+                        )
                     }
                 }
 
@@ -353,7 +394,7 @@ fun MainScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // Center Player Controls & Current Track
             Column(
@@ -361,28 +402,117 @@ fun MainScreen(
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Playback state label + minimalist indicator
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // Playback state label + small Audio Quality Mode label
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MinimalAudioBars(isPlaying = isPlaying && isConnected)
-                    val stateLabel = when (uiState.status.playbackState) {
-                        PlaybackState.PLAYING -> stringResource(R.string.main_state_playing)
-                        PlaybackState.PAUSED -> stringResource(R.string.main_state_paused)
-                        PlaybackState.BUFFERING -> stringResource(R.string.main_state_buffering)
-                        PlaybackState.STOPPED -> stringResource(R.string.main_state_stopped)
-                        PlaybackState.IDLE -> stringResource(R.string.main_state_idle)
-                    }
-                    Text(
-                        text = stateLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (isPlaying && isConnected) ConnectedGreen else InkSecondary,
-                            letterSpacing = 1.4.sp
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MinimalAudioBars(isPlaying = isPlaying && isConnected)
+                        val stateLabel = when (uiState.status.playbackState) {
+                            PlaybackState.PLAYING -> stringResource(R.string.main_state_playing)
+                            PlaybackState.PAUSED -> stringResource(R.string.main_state_paused)
+                            PlaybackState.BUFFERING -> stringResource(R.string.main_state_buffering)
+                            PlaybackState.STOPPED -> stringResource(R.string.main_state_stopped)
+                            PlaybackState.IDLE -> stringResource(R.string.main_state_idle)
+                        }
+                        Text(
+                            text = stateLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (isPlaying && isConnected) ConnectedGreen else InkSecondary,
+                                letterSpacing = 1.4.sp
+                            )
                         )
-                    )
+                    }
+
+                    // Small Audio Quality Mode & Sleep Timer labels
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val activeModeLabel = when (uiState.settings.audioQualityMode) {
+                            AudioQualityMode.LOW_LATENCY -> stringResource(R.string.quality_label_low_latency)
+                            AudioQualityMode.LOSSLESS -> stringResource(R.string.quality_label_lossless)
+                        }
+                        val qualityBadgeText = uiState.status.latencyMs?.let { ms ->
+                            stringResource(R.string.quality_latency_format, activeModeLabel, ms)
+                        } ?: activeModeLabel
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onOpenSettings)
+                                .testTag("audio_quality_label"),
+                            shape = RoundedCornerShape(50),
+                            color = SurfaceElevated,
+                            border = BorderStroke(1.dp, OutlineSubtle)
+                        ) {
+                            Text(
+                                text = qualityBadgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (uiState.settings.audioQualityMode == AudioQualityMode.LOSSLESS) {
+                                        ConnectedGreen
+                                    } else {
+                                        InkSecondary
+                                    },
+                                    fontSize = 10.sp,
+                                    letterSpacing = 1.0.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+
+                        val timer = uiState.sleepTimer
+                        val timerText = when {
+                            timer.isRunning -> stringResource(
+                                R.string.sleep_timer_chip_countdown_format,
+                                formatTimerCountdown(timer.remainingSeconds)
+                            )
+                            timer.isArmedWaitingForPlay && timer.armedDurationSeconds != null -> stringResource(
+                                R.string.sleep_timer_chip_armed_format,
+                                formatShortDuration(timer.armedDurationSeconds)
+                            )
+                            else -> stringResource(R.string.sleep_timer_chip_idle)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { showSleepTimerSheet = true }
+                                .testTag("sleep_timer_chip"),
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                timer.isRunning -> ConnectedGreenContainer
+                                timer.isArmedWaitingForPlay -> WarningAmberContainer
+                                else -> SurfaceElevated
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    timer.isRunning -> ConnectedGreen.copy(alpha = 0.5f)
+                                    timer.isArmedWaitingForPlay -> WarningAmber.copy(alpha = 0.5f)
+                                    else -> OutlineSubtle
+                                }
+                            )
+                        ) {
+                            Text(
+                                text = timerText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = when {
+                                        timer.isRunning -> ConnectedGreen
+                                        timer.isArmedWaitingForPlay -> WarningAmber
+                                        else -> InkSecondary
+                                    },
+                                    fontSize = 10.sp,
+                                    letterSpacing = 1.0.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Track title & subtitle
@@ -441,7 +571,6 @@ fun MainScreen(
                         onClick = onPrevious
                     )
 
-                    // Dominant Play/Pause circular control (84.dp)
                     Surface(
                         modifier = Modifier
                             .size(84.dp)
@@ -490,18 +619,85 @@ fun MainScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Volume Control Block
-            VolumeControlCard(
-                volume = uiState.status.volume,
-                isMuted = uiState.status.isMuted,
-                isPaired = isPaired,
-                onVolumePreview = onVolumePreview,
-                onVolumeCommit = onVolumeCommit,
-                onStep = onVolumeStep,
-                onToggleMute = onToggleMute
-            )
+            // Bottom controls: Volume card + compact Active Media row
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                VolumeControlCard(
+                    volume = uiState.status.volume,
+                    isMuted = uiState.status.isMuted,
+                    isPaired = isPaired,
+                    onVolumePreview = onVolumePreview,
+                    onVolumeCommit = onVolumeCommit,
+                    onStep = onVolumeStep,
+                    onToggleMute = onToggleMute
+                )
+
+                val playingCount = uiState.activeSessions.count { it.isPlaying }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable {
+                            onRefreshActiveMedia()
+                            showActiveMediaSheet = true
+                        }
+                        .testTag("active_media_button"),
+                    shape = MaterialTheme.shapes.large,
+                    color = SurfaceElevated,
+                    border = BorderStroke(1.dp, OutlineSubtle)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.GraphicEq,
+                                contentDescription = null,
+                                tint = if (playingCount > 0) ConnectedGreen else InkSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.media_sessions_button),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = InkPrimary
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    !uiState.hasNotificationAccess -> stringResource(R.string.media_access_grant)
+                                    playingCount > 0 -> stringResource(R.string.media_sessions_count_format, playingCount)
+                                    else -> stringResource(R.string.media_sessions_total_format, uiState.activeSessions.size)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    !uiState.hasNotificationAccess -> InkSecondary
+                                    playingCount > 0 -> ConnectedGreen
+                                    else -> InkSecondary
+                                }
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = InkSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -522,6 +718,429 @@ fun MainScreen(
                 },
                 onRemove = onRemoveFromQueue
             )
+        }
+    }
+
+    if (showActiveMediaSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showActiveMediaSheet = false },
+            sheetState = sheetState,
+            containerColor = SurfaceElevated,
+            contentColor = InkPrimary
+        ) {
+            ActiveMediaSheetContent(
+                hasAccess = uiState.hasNotificationAccess,
+                sessions = uiState.activeSessions,
+                onGrantAccess = {
+                    showActiveMediaSheet = false
+                    onOpenNotificationAccessSettings()
+                },
+                onTogglePlayback = onToggleActiveSessionPlayback,
+                onSendToTv = { session ->
+                    showActiveMediaSheet = false
+                    onSendActiveSession(session)
+                }
+            )
+        }
+    }
+
+    if (uiState.showNotificationAccessDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissNotificationAccessDialog,
+            containerColor = SurfaceElevated,
+            titleContentColor = InkPrimary,
+            textContentColor = InkSecondary,
+            title = {
+                Text(
+                    text = stringResource(R.string.media_access_dialog_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.media_access_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onOpenNotificationAccessSettings,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ConnectedGreen,
+                        contentColor = ObsidianBackground
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("grant_notification_access_button")
+                ) {
+                    Text(stringResource(R.string.media_access_grant))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissNotificationAccessDialog,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.media_access_later), color = InkSecondary)
+                }
+            }
+        )
+    }
+
+    if (showSleepTimerSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSleepTimerSheet = false },
+            sheetState = sheetState,
+            containerColor = SurfaceElevated,
+            contentColor = InkPrimary
+        ) {
+            SleepTimerSheetContent(
+                timerState = uiState.sleepTimer,
+                tvName = uiState.pairedTv?.name,
+                onSetDuration = onSetSleepTimerDuration,
+                onSetClockTime = onSetSleepTimerClockTime,
+                onCancelTimer = onCancelSleepTimer,
+                onTurnTvOffNow = onTurnTvOffNow,
+                onClose = { showSleepTimerSheet = false }
+            )
+        }
+    }
+
+    if (uiState.showBatteryDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissBatteryDialog,
+            containerColor = SurfaceElevated,
+            titleContentColor = InkPrimary,
+            textContentColor = InkSecondary,
+            title = {
+                Text(
+                    text = stringResource(R.string.battery_dialog_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.battery_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onRequestUnrestrictedBattery,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ConnectedGreen,
+                        contentColor = ObsidianBackground
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("grant_battery_unrestricted_button")
+                ) {
+                    Text(stringResource(R.string.battery_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissBatteryDialog,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.battery_dialog_later), color = InkSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TransferPromptBanner(
+    prompt: TransferPromptState,
+    onSendToTv: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("transfer_prompt_banner"),
+        shape = MaterialTheme.shapes.large,
+        color = ConnectedGreenContainer,
+        border = BorderStroke(1.dp, ConnectedGreen.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Cast,
+                    contentDescription = null,
+                    tint = ConnectedGreen,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(20.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.media_transfer_prompt_format,
+                            prompt.session.appName,
+                            prompt.tvName
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkPrimary
+                    )
+                    if (prompt.session.trackTitle.isNotBlank()) {
+                        val subtitle = listOf(prompt.session.trackTitle, prompt.session.artist)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("transfer_dismiss_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, OutlineStrong),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = InkPrimary)
+                ) {
+                    Text(stringResource(R.string.media_dismiss))
+                }
+                Button(
+                    onClick = onSendToTv,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("transfer_send_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ConnectedGreen,
+                        contentColor = ObsidianBackground
+                    )
+                ) {
+                    Text(stringResource(R.string.media_send_to_tv))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveMediaSheetContent(
+    hasAccess: Boolean,
+    sessions: List<ActiveMediaSession>,
+    onGrantAccess: () -> Unit,
+    onTogglePlayback: (String) -> Unit,
+    onSendToTv: (ActiveMediaSession) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 24.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.media_section_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = InkPrimary,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+        )
+        HorizontalDivider(color = OutlineSubtle)
+
+        if (!hasAccess) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = stringResource(R.string.media_access_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = onGrantAccess,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ConnectedGreen,
+                        contentColor = ObsidianBackground
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                ) {
+                    Text(stringResource(R.string.media_access_grant))
+                }
+            }
+        } else if (sessions.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 36.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.media_sessions_empty),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = InkSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items = sessions, key = { it.sessionKey }) { session ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = SurfaceHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (session.isPlaying) ConnectedGreen.copy(alpha = 0.4f) else OutlineSubtle
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = session.appName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = InkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (session.isPlaying) ConnectedGreenContainer else SurfaceElevated,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (session.isPlaying) ConnectedGreen.copy(alpha = 0.5f) else OutlineSubtle
+                                        )
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                if (session.isPlaying) R.string.media_state_playing
+                                                else R.string.media_state_paused
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (session.isPlaying) ConnectedGreen else InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onTogglePlayback(session.sessionKey) },
+                                        modifier = Modifier.testTag("session_play_pause_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (session.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            contentDescription = stringResource(
+                                                if (session.isPlaying) R.string.action_pause else R.string.action_play
+                                            ),
+                                            tint = InkPrimary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = session.trackTitle.ifBlank { stringResource(R.string.media_unknown_track) },
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = InkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (session.artist.isNotBlank()) {
+                                    Text(
+                                        text = session.artist,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = InkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Only PLAYING sessions are candidates for transfer.
+                            if (session.isTransferCandidate) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (session.hasStreamUrl) {
+                                            formatTime(session.positionSeconds * 1000L)
+                                        } else {
+                                            stringResource(R.string.media_no_url_available)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = InkMuted,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Button(
+                                        onClick = { onSendToTv(session) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (session.hasStreamUrl) ConnectedGreen else SurfaceElevated,
+                                            contentColor = if (session.hasStreamUrl) ObsidianBackground else InkPrimary
+                                        ),
+                                        border = if (session.hasStreamUrl) null else BorderStroke(1.dp, OutlineStrong),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("session_send_to_tv_button")
+                                    ) {
+                                        Text(stringResource(R.string.media_send_to_tv))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -777,7 +1396,6 @@ private fun PlaybackProgressSection(
                 )
             }
         } else {
-            // Live stream or idle state: minimalist crisp bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
