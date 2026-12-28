@@ -1,0 +1,35 @@
+name: Build TV APK
+
+on:
+  push:
+    paths:
+      - "tv-app/**"
+      - ".github/workflows/build-tv.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tv-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wifi-audio-tv-debug
+          path: tv-app/app/build/outputs/apk/debug/*.apk
