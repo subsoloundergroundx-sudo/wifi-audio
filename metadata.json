@@ -1,0 +1,6 @@
+{
+  "name": "Wi-Fi Audio",
+  "description": "Minimalist phone remote to pair with an Android TV receiver over Wi-Fi, stream audio URLs, and control playback and volume.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
