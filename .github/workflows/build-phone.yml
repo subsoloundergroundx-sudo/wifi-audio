@@ -27,9 +27,20 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-build-log
+          path: build.log
 
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: wifi-audio-phone-debug
           path: app/build/outputs/apk/debug/*.apk
