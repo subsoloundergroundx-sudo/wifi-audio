@@ -20,6 +20,7 @@ import android.widget.TextView
 object BridgeHolder {
     var server: BridgeServer? = null
     var player: BridgePlayer? = null
+    var audio: AudioReceiver? = null
     var startError: String? = null
 }
 
@@ -49,6 +50,7 @@ class MainActivity : Activity() {
             }
             BridgeHolder.server = server
             BridgeHolder.player = player
+            BridgeHolder.audio = AudioReceiver(AudioReceiver.AUDIO_PORT).also { it.start() }
             runCatching { server.start(SOCKET_TIMEOUT_MS) }
                 .onFailure { BridgeHolder.startError = it.message ?: it.toString() }
         }
