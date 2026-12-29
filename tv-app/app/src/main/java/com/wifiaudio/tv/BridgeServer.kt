@@ -5,8 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
-import org.nanohttpd.protocols.websockets.NanoWSD
-import org.nanohttpd.protocols.websockets.WebSocketFrame
+import fi.iki.elonen.NanoWSD
+import fi.iki.elonen.NanoWSD.WebSocketFrame
 import java.security.SecureRandom
 import java.util.Collections
 import java.util.UUID
