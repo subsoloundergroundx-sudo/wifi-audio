@@ -199,12 +199,12 @@ class BridgeServer(
 }
 
 class BridgeSocket(
-    handshake: NanoHTTPD.IHTTPSession,
+    private val request: NanoHTTPD.IHTTPSession,
     private val server: BridgeServer
-) : NanoWSD.WebSocket(handshake) {
+) : NanoWSD.WebSocket(request) {
 
     override fun onOpen() {
-        if (!server.isTokenValid(handshake)) {
+        if (!server.isTokenValid(request)) {
             close(WebSocketFrame.CloseCode.PolicyViolation, "Unauthorized", false)
             return
         }
