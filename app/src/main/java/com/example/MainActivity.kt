@@ -45,6 +45,12 @@ import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.SurfaceHigh
 import com.example.ui.theme.WiFiAudioTheme
 import com.example.viewmodel.AudioBridgeViewModel
+import android.media.projection.MediaProjectionManager
+import androidx.lifecycle.lifecycleScope
+import com.example.audio.PhoneAudioCaptureService
+import com.example.data.BridgePreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 object Routes {
     const val MAIN = "main"
@@ -56,12 +62,33 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: AudioBridgeViewModel by viewModels()
 
+    private var pendingHost: String? = null
+
+    private val recordAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) requestProjection()
+        else viewModel.emitMessage("Microphone permission is needed to capture app audio.")
+    }
+
+    private val projectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            startCaptureService(result.resultCode, data)
+        } else {
+            viewModel.emitMessage("Audio capture was not allowed.")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        if (savedInstanceState == null) startAudioCapture()
         setContent {
             WiFiAudioTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,6 +104,41 @@ class MainActivity : ComponentActivity() {
                 WiFiAudioApp(viewModel = viewModel)
             }
         }
+    }
+
+    /** Asks for microphone and screen-capture consent, then streams the phone's audio to the paired TV. */
+    private fun startAudioCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            viewModel.emitMessage("Audio capture needs Android 10 or newer.")
+            return
+        }
+        lifecycleScope.launch {
+            val tv = BridgePreferences(applicationContext).pairedTvFlow.first()
+            if (tv == null) {
+                viewModel.emitMessage("Pair with a TV first to send audio.")
+                return@launch
+            }
+            pendingHost = tv.host
+            val granted = ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) requestProjection() else recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun requestProjection() {
+        val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projectionLauncher.launch(mgr.createScreenCaptureIntent())
+    }
+
+    private fun startCaptureService(resultCode: Int, data: Intent) {
+        val host = pendingHost ?: return
+        PhoneAudioCaptureService.pendingProjectionData = data
+        val intent = Intent(this, PhoneAudioCaptureService::class.java)
+            .putExtra(PhoneAudioCaptureService.EXTRA_HOST, host)
+            .putExtra(PhoneAudioCaptureService.EXTRA_RESULT_CODE, resultCode)
+        ContextCompat.startForegroundService(this, intent)
+        viewModel.emitMessage("Sending phone audio to the TV")
     }
 
     override fun onResume() {

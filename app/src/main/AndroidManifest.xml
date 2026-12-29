@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Allows user-requested unrestricted battery mode to keep bridge and sleep timer alive -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Capture of other apps' playing audio (AudioPlaybackCapture) and its foreground service -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <application
         android:allowBackup="true"
@@ -52,6 +56,12 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Captures phone audio and streams it to the TV (AudioPlaybackCapture + MediaProjection) -->
+        <service
+            android:name=".audio.PhoneAudioCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- Handles Send to TV / Dismiss actions from the minimal transfer prompt notification -->
         <receiver
