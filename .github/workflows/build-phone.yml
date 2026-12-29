@@ -12,6 +12,9 @@ on:
       - ".github/workflows/build-phone.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -52,3 +55,13 @@ jobs:
         with:
           name: wifi-audio-phone-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to the phone-latest release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: phone-latest
+          name: Phone APK (latest build)
+          files: app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          make_latest: false

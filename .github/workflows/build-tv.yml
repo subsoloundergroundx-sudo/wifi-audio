@@ -7,6 +7,9 @@ on:
       - ".github/workflows/build-tv.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -42,3 +45,13 @@ jobs:
         with:
           name: wifi-audio-tv-debug
           path: tv-app/app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to the tv-latest release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tv-latest
+          name: TV APK (latest build)
+          files: tv-app/app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          make_latest: true
