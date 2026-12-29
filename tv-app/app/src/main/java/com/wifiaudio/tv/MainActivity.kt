@@ -16,6 +16,13 @@ import android.widget.TextView
  * TV receiver screen: shows the pairing PIN, the connected phone, and advertises
  * the service so phones on the same Wi-Fi can find this TV (_wifiaudio._tcp).
  */
+/** Process-wide holder so the HTTP server is bound to the port only once. */
+object BridgeHolder {
+    var server: BridgeServer? = null
+    var player: BridgePlayer? = null
+    var startError: String? = null
+}
+
 class MainActivity : Activity() {
 
     private lateinit var player: BridgePlayer
@@ -29,21 +36,30 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        player = BridgePlayer(applicationContext)
-        server = BridgeServer(applicationContext, BridgeServer.PORT, player) { count ->
-            render(count)
+        // Reuse the server if the activity is recreated, so the port is bound only once.
+        val existing = BridgeHolder.server
+        val firstStart = existing == null
+        if (existing != null) {
+            server = existing
+            player = BridgeHolder.player!!
+        } else {
+            player = BridgePlayer(applicationContext)
+            server = BridgeServer(applicationContext, BridgeServer.PORT, player) { count ->
+                render(count)
+            }
+            BridgeHolder.server = server
+            BridgeHolder.player = player
+            runCatching { server.start(SOCKET_TIMEOUT_MS) }
+                .onFailure { BridgeHolder.startError = it.message ?: it.toString() }
         }
         buildUi()
         render(0)
-        runCatching { server.start(SOCKET_TIMEOUT_MS) }
-            .onFailure { statusView.text = "Could not start server: ${it.message}" }
-        advertise()
+        BridgeHolder.startError?.let { statusView.text = "Could not start server: $it" }
+        if (firstStart) advertise()
     }
 
+    // The server and player live for the whole app process, so onDestroy does not stop them.
     override fun onDestroy() {
-        registration?.let { runCatching { nsd?.unregisterService(it) } }
-        runCatching { server.stop() }
-        player.release()
         super.onDestroy()
     }
 
