@@ -57,8 +57,8 @@ class BridgeServer(
     override fun serve(session: IHTTPSession): Response {
         if (session.uri == "/ws") return super.serve(session)
 
-        val body = readBody(session)
         return try {
+            val body = readBody(session)
             when {
                 session.method == Method.POST && session.uri == "/api/pair" -> pair(body)
                 session.method == Method.POST && session.uri == "/api/unpair" -> authorized(session) { unpair() }
@@ -68,8 +68,9 @@ class BridgeServer(
                 session.method == Method.GET && session.uri == "/api/status" -> authorized(session) { json(statusJson()) }
                 else -> error(Response.Status.NOT_FOUND, "Not found")
             }
-        } catch (e: Exception) {
-            error(Response.Status.BAD_REQUEST, e.message ?: "Bad request")
+        } catch (e: Throwable) {
+            android.util.Log.e("WifiAudioTV", "Request failed: " + session.uri, e)
+            error(Response.Status.INTERNAL_ERROR, e.toString())
         }
     }
 
